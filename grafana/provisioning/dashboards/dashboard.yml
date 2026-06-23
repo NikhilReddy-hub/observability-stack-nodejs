@@ -1,0 +1,19 @@
+# ─────────────────────────────────────────────────────────────────
+#  grafana/provisioning/dashboards/dashboard.yml
+#
+#  Tells Grafana where to find dashboard JSON files.
+#  Grafana will automatically import every .json file in the path.
+# ─────────────────────────────────────────────────────────────────
+
+apiVersion: 1
+
+providers:
+  - name: 'Observability Stack'
+    orgId: 1
+    folder: 'Observability'
+    type: file
+    disableDeletion: false   # Allow dashboards to be deleted via UI
+    editable: true           # Allow dashboards to be edited via UI
+    options:
+      # Path inside the Grafana container where dashboard JSONs live
+      path: /etc/grafana/provisioning/dashboards

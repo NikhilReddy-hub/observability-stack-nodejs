@@ -1,0 +1,93 @@
+# ─────────────────────────────────────────────────────────────────
+#  alertmanager/alertmanager.yml
+#
+#  Alertmanager configuration.
+#
+#  Alertmanager receives alerts fired by Prometheus and routes them
+#  to the appropriate receivers (email, Slack, PagerDuty, webhook…).
+#
+#  For this local development setup, we use a "null" receiver that
+#  simply logs alerts to the Alertmanager UI (visible at localhost:9093).
+#  To use real notifications, replace the receiver config below.
+# ─────────────────────────────────────────────────────────────────
+
+global:
+  # How long to wait before resending an alert that hasn't been resolved
+  resolve_timeout: 5m
+
+# ── Routing Tree ────────────────────────────────────────────────
+#
+# Alertmanager uses a routing tree to decide where to send each alert.
+# Every alert starts at the root `route` and travels down until it
+# matches a receiver.
+route:
+  # Default receiver — used when no child route matches
+  receiver: 'local-logger'
+
+  # Group alerts by alertname so multiple firing instances of the same
+  # alert are batched into a single notification
+  group_by: ['alertname', 'severity']
+
+  # Wait 30s for more alerts to arrive before sending the first notification
+  # (avoids notification floods during an outage)
+  group_wait: 30s
+
+  # After the first notification, wait 5m before sending another for
+  # the same group
+  group_interval: 5m
+
+  # Resend a notification after this duration if the alert is still firing
+  repeat_interval: 12h
+
+  # ── Child Routes ────────────────────────────────────────────
+  # Add specific routes here to send critical alerts to different receivers.
+  # Example (uncomment and configure):
+  #
+  # routes:
+  #   - match:
+  #       severity: critical
+  #     receiver: 'pagerduty-critical'
+  #   - match:
+  #       severity: warning
+  #     receiver: 'slack-warnings'
+
+# ── Receivers ───────────────────────────────────────────────────
+#
+# A receiver defines HOW to notify.
+# "local-logger" is a do-nothing receiver — alerts are visible
+# in the Alertmanager UI at http://localhost:9093 but no external
+# notifications are sent. This is safe for local development.
+receivers:
+  - name: 'local-logger'
+    # No webhook/email/Slack config = alerts shown only in the UI.
+    # To add email notifications, replace with:
+    #
+    # email_configs:
+    #   - to: 'oncall@example.com'
+    #     from: 'alertmanager@example.com'
+    #     smarthost: 'smtp.example.com:587'
+    #     auth_username: 'user'
+    #     auth_password: 'password'
+    #
+    # To add Slack notifications, replace with:
+    #
+    # slack_configs:
+    #   - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+    #     channel: '#alerts'
+    #     title: '{{ .GroupLabels.alertname }}'
+    #     text: '{{ range .Alerts }}{{ .Annotations.description }}{{ end }}'
+
+# ── Inhibition Rules ────────────────────────────────────────────
+#
+# Inhibition suppresses lower-priority alerts when a higher-priority
+# alert for the same source is already firing.
+# Example: suppress "HighErrorRate" if "AppDown" is already active.
+inhibit_rules:
+  - source_match:
+      alertname: 'AppDown'
+      severity: 'critical'
+    target_match:
+      alertname: 'HighErrorRate'
+      severity: 'critical'
+    # Both alerts must have the same job label to trigger inhibition
+    equal: ['job']

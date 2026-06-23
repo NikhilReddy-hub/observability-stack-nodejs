@@ -1,0 +1,71 @@
+# ─────────────────────────────────────────────────────────────────
+#  prometheus/prometheus.yml
+#
+#  Prometheus configuration file.
+#
+#  What this file does:
+#   - Sets the global scrape interval to 5 seconds
+#   - Defines a scrape job that collects metrics from our Node.js app
+#   - Loads alert rules from alert_rules.yml
+#   - Sends fired alerts to Alertmanager
+# ─────────────────────────────────────────────────────────────────
+
+global:
+  # How often Prometheus scrapes targets (fetches /metrics endpoints)
+  scrape_interval: 5s
+
+  # How often Prometheus evaluates alert rules
+  evaluation_interval: 5s
+
+  # Labels added to every time series scraped by this Prometheus instance.
+  # Useful when aggregating metrics from multiple Prometheus servers.
+  external_labels:
+    environment: 'local'
+    project: 'observability-stack'
+
+# ── Alert Rules ──────────────────────────────────────────────────
+# Load our custom alert rules from this file.
+# Prometheus will evaluate these rules on every evaluation_interval.
+rule_files:
+  - /etc/prometheus/alert_rules.yml
+
+# ── Alertmanager Integration ─────────────────────────────────────
+# When an alert rule fires, Prometheus sends the alert to Alertmanager.
+# Alertmanager then routes it to the appropriate receiver (e.g. email, Slack).
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            # "alertmanager" is the Docker service name — resolved via Docker DNS
+            - alertmanager:9093
+
+# ── Scrape Jobs ───────────────────────────────────────────────────
+# A "job" is a named collection of scrape targets.
+# Prometheus will GET <target>/metrics every scrape_interval.
+scrape_configs:
+
+  # ── Job 1: Prometheus itself ──────────────────────────────────
+  # Prometheus exposes its own metrics at /metrics — useful for monitoring
+  # the health of the monitoring system itself.
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # ── Job 2: Node.js Application ────────────────────────────────
+  # Scrapes our app's /metrics endpoint exposed by prom-client.
+  - job_name: 'nodejs-app'
+    # Override the global interval for this job (optional — using same value here)
+    scrape_interval: 5s
+
+    # The scrape timeout must be less than the scrape interval
+    scrape_timeout: 4s
+
+    static_configs:
+      - targets:
+          # "app" is the Docker service name — resolved via Docker DNS
+          # Port 3000 matches the EXPOSE in our Dockerfile
+          - app:3000
+        labels:
+          # Extra labels attached to every time series from this target
+          service: 'nodejs-app'
+          environment: 'local'
