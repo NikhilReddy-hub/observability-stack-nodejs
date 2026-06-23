@@ -1,0 +1,20 @@
+# ─────────────────────────────────────────────────────────────────
+#  grafana/provisioning/datasources/prometheus.yml
+#
+#  Auto-provisions the Prometheus datasource when Grafana starts.
+#  No manual UI configuration needed!
+# ─────────────────────────────────────────────────────────────────
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    # "prometheus" is the Docker service name — resolved via Docker DNS
+    url: http://prometheus:9090
+    access: proxy
+    isDefault: true
+    editable: false   # Prevent accidental UI edits
+    jsonData:
+      # Match Prometheus scrape interval so Grafana auto-detects the step
+      timeInterval: "5s"
