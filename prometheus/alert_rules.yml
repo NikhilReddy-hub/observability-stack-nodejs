@@ -1,0 +1,104 @@
+# ─────────────────────────────────────────────────────────────────
+#  prometheus/alert_rules.yml
+#
+#  Prometheus alert rules — evaluated every 5 seconds.
+#
+#  When a rule's condition is true for the duration of `for:`,
+#  Prometheus fires the alert to Alertmanager.
+# ─────────────────────────────────────────────────────────────────
+
+groups:
+
+  # ── Group: HTTP Error Rate Alerts ─────────────────────────────
+  # Grouping related alerts makes them easier to manage and silence together.
+  - name: http_error_rate_alerts
+
+    # Rules in this group are evaluated every 5 seconds
+    interval: 5s
+
+    rules:
+
+      # ── Alert: HighErrorRate ──────────────────────────────────
+      - alert: HighErrorRate
+
+        # ── PromQL Query ────────────────────────────────────────
+        #
+        # This expression calculates the fraction of HTTP requests
+        # that returned a 5xx status code over the last 1 minute.
+        #
+        # Breaking it down:
+        #
+        #   rate(http_requests_total{status=~"5.."}[1m])
+        #     → Per-second rate of 5xx requests over a 1-minute window.
+        #       {status=~"5.."} is a regex label matcher that matches
+        #       "500", "502", "503", etc. — any 5xx status.
+        #
+        #   rate(http_requests_total[1m])
+        #     → Per-second rate of ALL requests over a 1-minute window.
+        #
+        #   sum(...) around BOTH sides:
+        #     ─────────────────────────────────────────────────────
+        #     WHY sum()? — Label Mismatch Prevention
+        #     ─────────────────────────────────────────────────────
+        #     rate() returns a separate time series for EACH unique
+        #     combination of labels (route × status). For example:
+        #
+        #       http_requests_total{route="/", status="200"}
+        #       http_requests_total{route="/", status="500"}
+        #       http_requests_total{route="/fail", status="500"}
+        #
+        #     Dividing two such multi-dimensional vectors directly
+        #     would cause a "label mismatch" error because the label
+        #     sets on the numerator and denominator don't align 1:1.
+        #
+        #     sum() collapses all these series into a single scalar
+        #     (total 5xx rate ÷ total all-requests rate), making the
+        #     division well-defined and avoiding the mismatch error.
+        #     ─────────────────────────────────────────────────────
+        #
+        #   > 0.02
+        #     → Fire the alert when error rate exceeds 2% (0.02 = 2/100)
+        #
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[1m]))
+            /
+            sum(rate(http_requests_total[1m]))
+          ) > 0.02
+
+        # ── Alert Delay ────────────────────────────────────────
+        # The condition must be true for 30 continuous seconds before
+        # the alert fires. This prevents transient spikes from waking
+        # up on-call engineers for non-issues.
+        for: 30s
+
+        # ── Labels ─────────────────────────────────────────────
+        # Labels attached to the alert — used by Alertmanager for routing.
+        # e.g. route critical alerts to PagerDuty, warnings to Slack.
+        labels:
+          severity: critical
+
+        # ── Annotations ────────────────────────────────────────
+        # Human-readable context shown in Alertmanager and Grafana alerts.
+        annotations:
+          summary: "High HTTP error rate detected (>2%)"
+          description: >
+            The fraction of HTTP 5xx responses has exceeded 2% of total
+            requests for the last 30 seconds.
+            Current error rate: {{ $value | humanizePercentage }}.
+            Check the /fail endpoint traffic and application logs.
+          runbook_url: "https://github.com/NikhilReddy-hub/observability-stack-nodejs/blob/main/runbook.md"
+
+      # ── Alert: AppDown ────────────────────────────────────────
+      # Fires if Prometheus cannot scrape the app at all (app crashed)
+      - alert: AppDown
+        expr: up{job="nodejs-app"} == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Node.js app is unreachable"
+          description: >
+            Prometheus cannot scrape the nodejs-app target.
+            The service may have crashed or restarted.
+          runbook_url: "https://github.com/NikhilReddy-hub/observability-stack-nodejs/blob/main/runbook.md"
