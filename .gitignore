@@ -1,0 +1,23 @@
+# Environment variables — NEVER commit secrets
+.env
+.env.local
+.env.production
+.env.staging
+
+# Node.js dependencies
+node_modules/
+
+# Runtime log files (keep the logs/ directory via .gitkeep)
+logs/*.log
+logs/*.json
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Editor configs
+.vscode/
+.idea/
+
+# Docker override files (local dev only)
+docker-compose.override.yml
