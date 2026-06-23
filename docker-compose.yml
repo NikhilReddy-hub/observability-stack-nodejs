@@ -1,0 +1,143 @@
+# ─────────────────────────────────────────────────────────────────
+#  docker-compose.yml
+#
+#  Starts the full observability stack with a single command:
+#    docker-compose up
+#
+#  Services:
+#    app           → Node.js Express server    (port 3000)
+#    prometheus    → Metrics collection         (port 9090)
+#    grafana       → Dashboards & visualisation (port 3001)
+#    alertmanager  → Alert routing              (port 9093)
+# ─────────────────────────────────────────────────────────────────
+
+version: '3.8'
+
+# ── Named volumes ──────────────────────────────────────────────
+# Volumes persist data across container restarts.
+volumes:
+  prometheus_data: {}   # Prometheus time-series database
+  grafana_data:    {}   # Grafana dashboards, users, preferences
+
+# ── Shared network ─────────────────────────────────────────────
+# All services communicate over this internal Docker network.
+# Prometheus reaches the app at http://app:3000/metrics
+# Grafana reaches Prometheus at http://prometheus:9090
+networks:
+  observability:
+    driver: bridge
+
+# ─────────────────────────────────────────────────────────────────
+#  SERVICES
+# ─────────────────────────────────────────────────────────────────
+services:
+
+  # ── 1. Node.js Application ─────────────────────────────────────
+  app:
+    build:
+      context: .          # Use the Dockerfile in the project root
+      dockerfile: Dockerfile
+    container_name: observability-app
+    restart: unless-stopped
+
+    ports:
+      - "3000:3000"       # HOST:CONTAINER — access at http://localhost:3000
+
+    # Mount the local logs/ directory so log files are written to your machine.
+    # Even if the container is removed, logs are preserved on the host.
+    volumes:
+      - ./logs:/app/logs
+
+    environment:
+      - PORT=3000
+      - NODE_ENV=production
+
+    networks:
+      - observability
+
+    # Healthcheck: Docker marks this container healthy only when / returns 200
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ── 2. Prometheus ──────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.47.0
+    container_name: observability-prometheus
+    restart: unless-stopped
+
+    ports:
+      - "9090:9090"       # Prometheus UI at http://localhost:9090
+
+    # Mount our custom config and alert rules into the container
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus_data:/prometheus  # Persist scraped metrics data
+
+    # Tell Prometheus where its config file lives and set retention to 15 days
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=15d'
+      - '--web.enable-lifecycle'     # Allows config hot-reload via HTTP POST
+
+    networks:
+      - observability
+
+    depends_on:
+      - app   # Prometheus starts after the app, so the scrape target is ready
+
+  # ── 3. Grafana ─────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: observability-grafana
+    restart: unless-stopped
+
+    ports:
+      - "3001:3000"       # Grafana UI at http://localhost:3001
+                          # Note: Grafana internally listens on 3000, mapped to host 3001
+
+    volumes:
+      - grafana_data:/var/lib/grafana           # Persist Grafana data
+      # Auto-provision datasource and dashboards on first start:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+
+    environment:
+      # Default admin credentials — change in production!
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      # Allow Grafana to be embedded in iframes (useful for sharing)
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      # Disable telemetry for privacy
+      - GF_REPORTING_ENABLED=false
+
+    networks:
+      - observability
+
+    depends_on:
+      - prometheus  # Grafana datasource points to Prometheus
+
+  # ── 4. Alertmanager ────────────────────────────────────────────
+  alertmanager:
+    image: prom/alertmanager:v0.26.0
+    container_name: observability-alertmanager
+    restart: unless-stopped
+
+    ports:
+      - "9093:9093"       # Alertmanager UI at http://localhost:9093
+
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+
+    networks:
+      - observability
+
+    depends_on:
+      - prometheus  # Alertmanager receives alerts fired by Prometheus
