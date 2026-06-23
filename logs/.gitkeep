@@ -1,0 +1,4 @@
+// logs/.gitkeep
+// This file exists solely to ensure the logs/ directory is tracked by git.
+// At runtime, the Node.js app creates app.log inside this directory.
+// The .gitignore excludes *.log files but keeps this .gitkeep file.
